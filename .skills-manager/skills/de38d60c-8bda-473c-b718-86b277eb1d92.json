@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "de38d60c-8bda-473c-b718-86b277eb1d92",
+  "path": "pb-local-run",
+  "path_key": "pb-local-run",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "local",
+    "ref": null,
+    "subpath": null,
+    "branch": null
+  }
+}
