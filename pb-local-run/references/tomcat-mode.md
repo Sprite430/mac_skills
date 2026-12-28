@@ -64,6 +64,9 @@ PB 2.x 老项目是单模块 Maven war：源码直接编译进 webapp 的 `WEB-I
 ### status.sh
 退出码见 SKILL.md；Tomcat 模式下还会打印 `CATALINA_HOME/CATALINA_BASE`、运行实例的 `docBase`、是否当前项目、`logs/previous-realware.xml` 备份位置。共享实例被别的项目占用时退出码 2，并提示可直接 `start.sh` 自动切换。
 
+### restart.sh（仅重启，不重新编译）
+`stop.sh` → 停 1 秒 → `start.sh [--no-wait]`；不执行 Maven、不改 `DOC_BASE` 文件。用于让运行时 webapp 配置修改或 `env.sh` 参数生效、单纯重新部署启动当前项目。按共享约定 `stop.sh` 会停掉共享 Tomcat 当前实例（即使当前跑的是其他旧项目），随后 `start.sh` 部署启动当前项目并打印原 docBase。只接受 `--no-wait`；退出码同 stop/start。修改 `src/` 源配置/代码仍必须 `rebuild.sh`。
+
 ### rebuild.sh（重新编译后启动）
 1. `stop.sh`（共享 Tomcat 先停）。
 2. 项目根 `mvn <MVN_EXTRA_ARGS> -DskipTests clean package`，`JAVA_HOME` 固定为解析出的 JDK。
@@ -89,3 +92,11 @@ PB 2.x 老项目是单模块 Maven war：源码直接编译进 webapp 的 `WEB-I
 | 启动失败，日志提示数据库/Redis 连不上 | 属于运行依赖环境问题，报告用户；不要改业务配置或数据源 |
 | 改了代码不生效 | 改完必须 `bin/rebuild.sh`；只 `start.sh` 启动的是已有编译产物 |
 | 启动较慢 | 老应用常需 30–90s；可 `START_WAIT_SECONDS=240 bin/start.sh` |
+
+## 6. 配置修改速览（详见 `references/config-change-guide.md`）
+
+- Tomcat 直接读 exploded `<DOC_BASE>/WEB-INF/classes`（贵州 `realware/WEB-INF/classes`，海南 `target/realware/WEB-INF/classes`）。老项目源配置在 `src/` 顶层：`*.properties`（`trans.properties`、银行参数等）、`*-context.xml`（数据库如贵州 `src/public-context.xml`）、`spring-views.properties` 等，构建时从 `src/` 复制到输出目录。
+- **临时本地改（不重编译）**：备份后直接编辑 `<DOC_BASE>/WEB-INF/classes/<同名文件>` → `bin/restart.sh` → `status.sh` 为 0。Tomcat 模式没有 Spring Boot 3.x 的 `<模块>/config/` 外部覆盖标准。运行时手改不是源码：下次 `rebuild.sh` 会被 `src/` 覆盖；`DOC_BASE_REL=target/realware` 的项目 `clean` 会重建该目录，手改直接丢失。
+- **长期生效**：编辑 `src/<同名文件>` → `bin/rebuild.sh`（stop → `mvn clean package` → start）。改完必须重启，Spring XML/容器/静态 Properties 无热加载。
+- `bin/env.sh` 的 Tomcat/JVM/端口参数改动不用编译，`restart.sh` 生效；端口须与 `<CATALINA_BASE>/conf/server.xml` 一致。
+- 生成 `<项目>/bin/README.md` 时按项目实际填表（模板中贵州/海南举例仅作参考），见 `references/config-change-guide.md` 第 5 节。

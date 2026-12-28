@@ -7,6 +7,7 @@ PB 3.x 项目为 Maven 多模块：根 pom 继承 `spring-boot-starter-parent`�
 - **执行单元 = 本次要测试的银行模块**，脚本放 `<项目根>/<银行模块>/bin/`；只给被测模块生成。
 - 标准启动：`java -jar <模块>/target/<产物>`，工作目录固定为模块目录（保证应用相对路径日志如 `logs/realware/info.log` 落在模块下）。
 - 就绪判定：`GET http://127.0.0.1:<APP_PORT>/<CONTEXT_PATH><HEALTH_PATH>`（默认 `/realware/login.do`）返回 200。端口监听不等于就绪。
+- 模板目录含 7 个脚本 + `README.md` 使用说明模板；生成时 README 必须落盘并填入项目实际配置信息（见 `references/config-change-guide.md` 第 5 节）。
 
 ## 2. env.sh 填空表（生成脚本时必改）
 
@@ -41,6 +42,9 @@ PB 3.x 项目为 Maven 多模块：根 pom 继承 `spring-boot-starter-parent`�
 ### status.sh
 只读。退出码：0 运行且健康检查通过；1 未运行且端口空闲；2 本模块未运行但端口被其他进程占用（打印占用者命令，便于判断是否为兄弟银行模块）；3 本模块进程在但健康检查未通过（启动中或异常，打印日志路径）。运行中会输出 PID、启动时间、完整命令、端口监听 PID、产物大小、日志与访问地址。
 
+### restart.sh（仅重启，不重新编译）
+`stop.sh` → 停 1 秒 → `start.sh [--no-wait]`；不执行 Maven、不改产物。用于 `<模块>/config/` 外部覆盖或 `bin/env.sh` 改动生效、单纯重新拉起。`stop.sh` 失败（如端口被其他模块占）中止并返回非 0；子脚本的退出码原样返回。只接受 `--no-wait`，其他参数报用法错误。改了 `src/main/resources` 源配置/Java/JSP/JS 仍必须 `rebuild.sh`，`restart.sh` 不会让源文件改动生效。
+
 ### rebuild.sh（重新编译后启动）
 1. 解析 `--no-wait`（只影响启动等待）；拒绝未知参数。
 2. 预检 `mvn` 与项目根 `pom.xml`。
@@ -67,6 +71,15 @@ PB 3.x 项目为 Maven 多模块：根 pom 继承 `spring-boot-starter-parent`�
 ## 5. 特例与降级
 
 - **动态 finalName**：模板 `APP_FILE_REL` 支持 `*`/`?` 通配，取 `mtime` 最新且排除 `*.original`。`rebuild.sh` 构建后会重新解析再校验；`start/status/stop` 识别进程以 `-jar <模块目录>/` 为锚点，不依赖具体文件名。
-- **离线无法走 Maven、只能用 javac + 解压类库拼接 classpath 的项目**（如历史上云南 `yunnanxyb/docs/local-run/rebuild-local.sh` 的临时做法）：属于例外。优先尝试正常 `mvn -o -pl <模块> -am -DskipTests clean package`；确实因内网 Nexus 离线缺依赖而失败时，如实报告用户并与其确认是否采用离线 javac 方案。若采用，仍保持 `<模块>/bin/` 六件套文件名与退出码约定，把编译命令、classpath、运行目录的差异收敛在 `env.sh`/`rebuild.sh` 中并注明原因；不要把 `/tmp` 写死路径、个人目录临时产物当成通用规范扩散到其他项目。
+- **离线无法走 Maven、只能用 javac + 解压类库拼接 classpath 的项目**（如历史上云南 `yunnanxyb/docs/local-run/rebuild-local.sh` 的临时做法）：属于例外。优先尝试正常 `mvn -o -pl <模块> -am -DskipTests clean package`；确实因内网 Nexus 离线缺依赖而失败时，如实报告用户并与其确认是否采用离线 javac 方案。若采用，仍保持 `<模块>/bin/` 标准 7 个脚本 + `README.md` 的文件名、退出码与用法约定，把编译命令、classpath、运行目录的差异收敛在 `env.sh`/`rebuild.sh` 中并注明原因；不要把 `/tmp` 写死路径、个人目录临时产物当成通用规范扩散到其他项目。
 - **非 Maven/纯前端等**：不适用本规范。
 - 外部依赖（Oracle、Redis、网关、监控服务等）未就绪会导致启动失败/超时：以日志为准报告，不修改项目数据源配置去绕过。
+
+## 6. 配置修改速览（详见 `references/config-change-guide.md`）
+
+- **本地临时改配置不重编译**：完整同名文件放 `<模块>/config/` → `bin/restart.sh` → `bin/status.sh` 为 0。适用 Spring Boot 默认外部化配置的 `application*.yml` 与 PB `PropertiesHander.getProByClassPath/getValue` 读取的 `.properties`（PB 3.2.2.32/3.3.4/3.4.12/3.5.0 均先查 `file:<user.dir>/config/`）。脚本启动前 `cd` 到模块目录，`user.dir` 即模块目录。
+- **必须完整副本**：外部存在即整份替代，不合并；`config/application.yml` 保留 `jasypt.encryptor.*` 等原有段。`config/` 仅本机、不提交、不交付；`rebuild.sh` 不会删除它，删除外部文件再 `restart.sh` 恢复包内配置。改完必须重启（启动/类初始化时缓存，无热加载）。
+- **长期/公共配置**：改 `<模块>/src/main/resources` 或 `common/src/main/resources` 源文件 → `bin/rebuild.sh`（`-am` 重打 common）。赣州实例：`application.yml`、`ganzhou.properties`、`hhtb.properties` 在 war 的 `WEB-INF/classes/`；`trans.properties`、`ruleclear.properties` 在 `common-3.5.0-001.jar`（war `WEB-INF/lib/`）。外部 `ganzhou/config/trans.properties` 可临时覆盖公共 trans；要改变 common 包本身必须改源文件重编。
+- **不保证认 `config/` 的**：`@PropertySource("classpath:...")`、`getResourceAsStream`、`ResourceBundle`、`logback-spring.xml` 等直接读 classpath 的配置仍按改源/改实际文件后 `rebuild.sh` 处理。
+- 改 `server.port`/上下文要同步 `bin/env.sh` 的 `APP_PORT`/`CONTEXT_PATH`，否则健康检查失败。
+- 生成 README 时必须按项目实际核实配置表，不照抄赣州/模板示例；AI 不主动替用户创建或填写含真实数据库/密钥的 `config/` 文件。
