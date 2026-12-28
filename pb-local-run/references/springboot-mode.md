@@ -7,7 +7,8 @@ PB 3.x 项目为 Maven 多模块：根 pom 继承 `spring-boot-starter-parent`�
 - **执行单元 = 本次要测试的银行模块**，脚本放 `<项目根>/<银行模块>/bin/`；只给被测模块生成。
 - 标准启动：`java -jar <模块>/target/<产物>`，工作目录固定为模块目录（保证应用相对路径日志如 `logs/realware/info.log` 落在模块下）。
 - 就绪判定：`GET http://127.0.0.1:<APP_PORT>/<CONTEXT_PATH><HEALTH_PATH>`（默认 `/realware/login.do`）返回 200。端口监听不等于就绪。
-- 模板目录含 7 个脚本 + `README.md` 使用说明模板；生成时 README 必须落盘并填入项目实际配置信息（见 `references/config-change-guide.md` 第 5 节）。
+- 模板目录含 7 个脚本 + `README.md` 使用说明模板；生成时 README 必须落盘并填入项目实际配置信息与实际 `config/` 软链清单（见 `references/config-change-guide.md` 第 5 节）。
+- **首次初始化默认创建 `<模块>/config/` 软链**：指向源文件 `application.yml` 及经 `PropertiesHander` 读取的 `.properties`（模块自身优先，common 公共配置如 trans/ruleclear 按需），详见 5.2 与第 6 节。
 
 ## 2. env.sh 填空表（生成脚本时必改）
 
@@ -77,9 +78,12 @@ PB 3.x 项目为 Maven 多模块：根 pom 继承 `spring-boot-starter-parent`�
 
 ## 6. 配置修改速览（详见 `references/config-change-guide.md`）
 
-- **本地临时改配置不重编译**：完整同名文件放 `<模块>/config/` → `bin/restart.sh` → `bin/status.sh` 为 0。适用 Spring Boot 默认外部化配置的 `application*.yml` 与 PB `PropertiesHander.getProByClassPath/getValue` 读取的 `.properties`（PB 3.2.2.32/3.3.4/3.4.12/3.5.0 均先查 `file:<user.dir>/config/`）。脚本启动前 `cd` 到模块目录，`user.dir` 即模块目录。
-- **必须完整副本**：外部存在即整份替代，不合并；`config/application.yml` 保留 `jasypt.encryptor.*` 等原有段。`config/` 仅本机、不提交、不交付；`rebuild.sh` 不会删除它，删除外部文件再 `restart.sh` 恢复包内配置。改完必须重启（启动/类初始化时缓存，无热加载）。
-- **长期/公共配置**：改 `<模块>/src/main/resources` 或 `common/src/main/resources` 源文件 → `bin/rebuild.sh`（`-am` 重打 common）。赣州实例：`application.yml`、`ganzhou.properties`、`hhtb.properties` 在 war 的 `WEB-INF/classes/`；`trans.properties`、`ruleclear.properties` 在 `common-3.5.0-001.jar`（war `WEB-INF/lib/`）。外部 `ganzhou/config/trans.properties` 可临时覆盖公共 trans；要改变 common 包本身必须改源文件重编。
-- **不保证认 `config/` 的**：`@PropertySource("classpath:...")`、`getResourceAsStream`、`ResourceBundle`、`logback-spring.xml` 等直接读 classpath 的配置仍按改源/改实际文件后 `rebuild.sh` 处理。
+- **推荐：首次初始化默认创建 `<模块>/config/` 软链指向源文件**：`application.yml`、模块经 `PropertiesHander` 读取的 `.properties`（如赣州 `ganzhou.properties`、`hhtb.properties`），以及模块使用且自身无同名的 common 公共配置（赣州 `trans.properties`、`ruleclear.properties`）。建链前用 grep 确认读取方式；已有同名普通文件或软链不覆盖并报告；不修改配置值。
+  - 模块资源：`ln -s ../src/main/resources/<文件> <模块>/config/<同名>`；公共 common 资源：`ln -s ../../common/src/main/resources/<文件> <模块>/config/<同名>`（相对 `config/` 解析）。
+  - 之后直接改源文件 → `bin/restart.sh` → `bin/status.sh` 为 0，本地读取源文件新值，**不重编译**；但 war 未更新，提交/交付/脱离软链前必须 `rebuild.sh`。
+  - 软链只让本地生效；悬空软链会静默回退包内；`config/` 仅本地、不提交、不交付。
+- **备选：完整副本或项目外文件软链**：完整同名文件放 `<模块>/config/` → `restart.sh`；整份替代不合并，`config/application.yml` 保留 `jasypt.encryptor.*` 等原有段；不改源文件的临时覆盖用这个。`rebuild.sh` 不删 `config/`；删掉副本/软链再 `restart.sh` 恢复包内默认。
+- **启动参数边界**：`--spring.config.additional-location` / `-Dspring.config.additional-location` 只作用于 Spring Boot Environment（`application*.yml`），对 `PropertiesHander` 的 `.properties` 无效，PB jasypt 读取也不跟它；标准脚本不透传应用参数。多个文件一起改用 `config/` 软链。
+- **不保证认 `config/` 的**：`@PropertySource("classpath:...")`、`getResourceAsStream`、`ResourceBundle`、`logback-spring.xml` 等直接读 classpath 的配置不自动建链，仍按改源/改实际文件后 `rebuild.sh` 处理。
 - 改 `server.port`/上下文要同步 `bin/env.sh` 的 `APP_PORT`/`CONTEXT_PATH`，否则健康检查失败。
-- 生成 README 时必须按项目实际核实配置表，不照抄赣州/模板示例；AI 不主动替用户创建或填写含真实数据库/密钥的 `config/` 文件。
+- 生成 README 时必须按项目实际核实配置表与已创建软链清单，不照抄赣州/模板示例；AI 默认只建软链，不修改业务配置值，不主动新建含真实数据库/密码的副本。

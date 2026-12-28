@@ -85,7 +85,7 @@ bin/logs.sh -f         # 跟踪 catalina.out（Ctrl+C 退出）
 ### 6.1 先分清两件事
 
 - `src/` 是**源文件**（Java、JSP/JS 及 `trans.properties`、`*-context.xml`、`spring-views.properties` 等源配置）。根 pom 配置了 `<outputDirectory>` 把编译产物与资源直接写到 webapp 的 `WEB-INF/classes`（`DOC_BASE_REL` 决定是 `realware/` 还是 `target/realware/`）。改源文件后只有 `bin/rebuild.sh` 重新执行 Maven 才会重新生成/覆盖到运行时目录。
-- `{{DOC_BASE}}/WEB-INF/classes/...` 是 Tomcat 直接读取的**运行时 exploded 目录**。Tomcat 模式下没有 3.x 的 `config/` 外部覆盖目录；**临时本地改配置可以直接改运行时目录里的文件，然后 `bin/restart.sh`（不编译）**。但运行时改动不是源码，下一次 `rebuild.sh` 可能被覆盖/清空（尤其 `target/realware` 会被 `clean` 重建），要长期保留必须同步改回 `src/` 源文件再 `rebuild.sh`。
+- `{{DOC_BASE}}/WEB-INF/classes/...` 是 Tomcat 直接读取的**运行时 exploded 目录**。Tomcat 模式下没有 Spring Boot 3.x 的 `config/` 外部覆盖目录，也**不会创建 `config/` 软链**；**临时本地改配置可以直接改运行时目录里的文件，然后 `bin/restart.sh`（不编译）**。但运行时改动不是源码，下一次 `rebuild.sh` 可能被覆盖/清空（尤其 `target/realware` 会被 `clean` 重建），要长期保留必须同步改回 `src/` 源文件再 `rebuild.sh`。
 
 ### 6.2 本项目配置在哪、怎么改
 

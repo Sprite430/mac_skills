@@ -96,7 +96,7 @@ PB 2.x 老项目是单模块 Maven war：源码直接编译进 webapp 的 `WEB-I
 ## 6. 配置修改速览（详见 `references/config-change-guide.md`）
 
 - Tomcat 直接读 exploded `<DOC_BASE>/WEB-INF/classes`（贵州 `realware/WEB-INF/classes`，海南 `target/realware/WEB-INF/classes`）。老项目源配置在 `src/` 顶层：`*.properties`（`trans.properties`、银行参数等）、`*-context.xml`（数据库如贵州 `src/public-context.xml`）、`spring-views.properties` 等，构建时从 `src/` 复制到输出目录。
-- **临时本地改（不重编译）**：备份后直接编辑 `<DOC_BASE>/WEB-INF/classes/<同名文件>` → `bin/restart.sh` → `status.sh` 为 0。Tomcat 模式没有 Spring Boot 3.x 的 `<模块>/config/` 外部覆盖标准。运行时手改不是源码：下次 `rebuild.sh` 会被 `src/` 覆盖；`DOC_BASE_REL=target/realware` 的项目 `clean` 会重建该目录，手改直接丢失。
+- **临时本地改（不重编译）**：备份后直接编辑 `<DOC_BASE>/WEB-INF/classes/<同名文件>` → `bin/restart.sh` → `status.sh` 为 0。Tomcat 模式没有 Spring Boot 3.x 的 `<模块>/config/` 外部覆盖标准，也不创建 `config/` 软链。运行时手改不是源码：下次 `rebuild.sh` 会被 `src/` 覆盖；`DOC_BASE_REL=target/realware` 的项目 `clean` 会重建该目录，手改直接丢失。
 - **长期生效**：编辑 `src/<同名文件>` → `bin/rebuild.sh`（stop → `mvn clean package` → start）。改完必须重启，Spring XML/容器/静态 Properties 无热加载。
 - `bin/env.sh` 的 Tomcat/JVM/端口参数改动不用编译，`restart.sh` 生效；端口须与 `<CATALINA_BASE>/conf/server.xml` 一致。
 - 生成 `<项目>/bin/README.md` 时按项目实际填表（模板中贵州/海南举例仅作参考），见 `references/config-change-guide.md` 第 5 节。

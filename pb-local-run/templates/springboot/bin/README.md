@@ -14,20 +14,22 @@
 | 访问地址 | {{PUBLIC_URL}} |
 | 首选 JDK | `{{JAVA_HOME_PREFERRED}}` |
 | 运行方式 | `java -jar <产物>`，内嵌 Tomcat；工作目录固定为模块目录 |
+| 本地配置覆盖 | `{{MODULE_NAME}}/config/`：首次用 pb-local-run 初始化时**默认已创建指向源配置文件的软链**（推荐方案，见 6.3）；也可放完整副本 |
 | 运行期文件 | `logs/{{MODULE_NAME}}.pid`、`logs/{{MODULE_NAME}}.out`、`logs/realware/info.log` |
 
 ## 2. 常用操作速查（我想做什么）
 
 | 我想做什么 | 命令（在 `{{MODULE_NAME}}/` 下） | 会不会重新编译 |
 |---|---|---|
-| 刚改完 Java/JSP/JS 等代码或 `src/main/resources` 源配置；首次运行；要求「重新编译后启动」 | `bin/rebuild.sh` | **会**（停止 → 编译 → 启动） |
-| 只改 `<模块>/config/` 外部配置覆盖、只改 `bin/env.sh` 运行参数后让它生效；或只想重启已有产物 | `bin/restart.sh` | **不会**（只停止 → 启动） |
+| 刚改完 Java/JSP/JS/static/pom 等代码，或改的源配置**没有**对应 `config/` 软链；首次运行；要求「重新编译后启动」 | `bin/rebuild.sh` | **会**（停止 → 编译 → 启动） |
+| 改的是已软链到 `config/` 的源配置（如 `application.yml`、银行 `.properties`、公共 `trans.properties`，首次初始化默认已建好软链），只想**本地生效**；或改的是 `config/` 下副本；或改 `bin/env.sh`；或只想重启现有产物 | `bin/restart.sh` | **不会**（只停止 → 启动，直接读取现有 war 与 `config/` 软链/副本） |
+| 要提交/交付/给其他人部署（需要新的自包含 war） | `bin/rebuild.sh` | **会** |
 | 已有最新产物，只是拉起进程 | `bin/start.sh` | 不会 |
 | 停止应用 | `bin/stop.sh` | 不会 |
 | 检查是否已启动 / 是否就绪 | `bin/status.sh` | 不会，只读 |
 | 看启动日志、排错 | `bin/logs.sh 200`、`bin/logs.sh app 200`、`bin/logs.sh -f` | 不会 |
 
-记忆：**改了源码/源配置 → `rebuild.sh`；只改本地外部配置或 env.sh → `restart.sh`。**
+记忆：**默认初始化已把可外置的源配置软链到 `config/`——改这些源配置 → `restart.sh` 本地生效；改 Java/JSP/没有软链的源配置 → `rebuild.sh`；交付或脱离软链前 → `rebuild.sh`。**
 
 ## 3. 脚本清单
 
@@ -36,11 +38,12 @@
 | `env.sh` | 公共配置（路径、端口、JDK、JVM 参数、Maven 参数）；被其他脚本 source，不单独执行，是唯一按项目修改的配置 |
 | `start.sh [--no-wait]` | 后台启动并等待健康检查通过；已运行则幂等返回；端口被其他进程占用时只报告不杀 |
 | `stop.sh` | 只停本模块 java 进程（`-jar <模块目录>/...`）；SIGTERM 优雅停机，超时再 SIGKILL；复查端口释放 |
-| `restart.sh [--no-wait]` | **仅重启，不重新编译**：`stop.sh` → `start.sh`，用于外部配置/env.sh 变更生效 |
+| `restart.sh [--no-wait]` | **仅重启，不重新编译**：`stop.sh` → `start.sh`，用于 `config/` 软链指向的源配置改动、副本改动、env.sh 变更生效 |
 | `rebuild.sh [--no-wait]` | **重新编译后启动**：`stop.sh` → 项目根 `mvn <MVN_EXTRA_ARGS> -DskipTests -pl <模块> -am clean package` → `start.sh`；编译失败不启动 |
 | `status.sh` | 只读检查运行状态、PID、端口、健康检查、产物与日志位置 |
 | `logs.sh [out\|app] [N\|-f]` | 看标准输出/错误日志或应用 logback 日志 |
 | `README.md` | 本说明 |
+| `../config/`（本地目录） | 推荐放指向源配置的软链（首次初始化默认创建）；也可放完整同名副本。仅本地使用，不提交、不交付；`rebuild.sh` 不会删除它 |
 
 ### 退出码（AI 与人工统一按退出码判断）
 
@@ -53,10 +56,10 @@
 ## 4. 典型流程
 
 ```bash
-# 改完代码或 src/main/resources 源配置后（会重新编译）
+# 改完 Java/JSP/JS/static/pom 或没有 config/ 软链的源配置后（会重新编译）
 bin/rebuild.sh
 
-# 只改本地外部配置或 env.sh 后（不重新编译）
+# 改的是 config/ 软链指向的源配置，或 config/ 下副本、env.sh 后（不重新编译，本地生效）
 bin/restart.sh
 
 # 只想拉起 / 停止 / 查看状态
@@ -91,81 +94,129 @@ bin/logs.sh -f         # 跟踪标准输出（Ctrl+C 退出）
 
 ## 6. 改配置后要不要重新编译？（重点）
 
-### 6.1 先分清两件事
+### 6.1 先分清三件事
 
-- `src/main/resources/...` 是**源文件**，只有 `bin/rebuild.sh` 重新编译打包后才会进入可执行产物；只改源文件然后 `start.sh`/`restart.sh` **不会生效**（运行的仍是旧 war/jar 里的旧配置）。
-- `<模块>/config/` 是**本地外部配置覆盖目录**，不在产物里，Spring Boot / PB 启动时优先读取；放完整同名文件改完，用 `bin/restart.sh`（或 `stop.sh` 后 `start.sh`）重启即可生效，**不用重新编译**。脚本启动前会 `cd` 到模块目录（`user.dir` = 模块目录），所以这个 `config/` 固定指 `<模块>/config/`。
+- `src/main/resources/...` 是**源文件**，也是唯一可提交、最终要打进 war 的来源。默认情况下只有 `bin/rebuild.sh` 重新打包后改动才进 war。
+- **`{{MODULE_NAME}}/config/` 是本地外部配置目录**（不在产物里）。Spring Boot / PB 启动时优先读这里；脚本启动前会 `cd` 到模块目录（`user.dir` = 模块目录），所以 `config/` 固定指模块目录下这个目录。
+- **默认初始化已为可外置的源配置创建软链 `config/<同名> -> 源文件`**。软链指向源文件时，直接编辑 `src/main/resources` 的那个源文件，`bin/restart.sh` 本地读取的就是最新源内容——**本地不用重新编译**；但 `target` 下的 war **没有重新打包**，交付/脱离软链前仍要 `bin/rebuild.sh`。没有对应软链的源配置（或你改用副本覆盖）仍按“改源文件 → `rebuild.sh`”或“改副本 → `restart.sh`”。
 
 ### 6.2 本项目的配置文件在哪
 
-| 配置类别 | 源文件（长期修改，改完要 `rebuild.sh`） | 打包后在产物里的位置 | 快速本地覆盖（不重编译） |
+| 配置类别 | 源文件（唯一可提交/打包来源） | 打包后在产物里的位置 | 本地修改入口（默认初始化已建软链；不重编译） |
 |---|---|---|---|
-| 应用总配置：端口、数据库 `datasource.*`、Redis、网关地址、日志级别等 `application.yml` | `{{MODULE_NAME}}/src/main/resources/application.yml` | war 内 `WEB-INF/classes/application.yml` | `{{MODULE_NAME}}/config/application.yml`（完整副本） |
-| 银行个性 `.properties`（如 `<银行>.properties`，走 `PropertiesHander` 读取的） | 模块 `src/main/resources/<同名文件>` | war 内 `WEB-INF/classes/<同名文件>` | `{{MODULE_NAME}}/config/<同名文件>`（完整副本） |
-| 公共 `trans.properties`、`ruleclear.properties` 等（`common/src/main/resources` 下、经 `PropertiesHander` 读取） | `common/src/main/resources/<同名文件>` | 打进 `common` 依赖 jar（war 内 `WEB-INF/lib/`） | `{{MODULE_NAME}}/config/<同名文件>`（完整副本，对本模块生效） |
-| 应用代码里的 Java 常量、JSP、JS、static 静态资源 | `src/main/java`、`src/main/webapp`、`src/main/resources/static` | war 内对应目录 | 不支持外部覆盖，必须 `rebuild.sh` |
+| 应用总配置：端口、数据库 `datasource.*`、Redis、网关地址、日志级别等 `application.yml` | `{{MODULE_NAME}}/src/main/resources/application.yml` | war 内 `WEB-INF/classes/application.yml` | `{{MODULE_NAME}}/config/application.yml` 软链 → 源文件 |
+| 银行个性 `.properties`（如 `<银行>.properties`，走 `PropertiesHander` 读取的） | 模块 `src/main/resources/<同名文件>` | war 内 `WEB-INF/classes/<同名文件>` | `{{MODULE_NAME}}/config/<同名文件>` 软链 → 源文件 |
+| 公共 `trans.properties`、`ruleclear.properties` 等（`common/src/main/resources` 下、经 `PropertiesHander` 读取） | `common/src/main/resources/<同名文件>` | 打进 `common` 依赖 jar（war 内 `WEB-INF/lib/`） | `{{MODULE_NAME}}/config/<同名文件>` 软链 → `../../common/src/main/resources/<同名>`（本模块生效） |
+| 应用代码里的 Java 常量、JSP、JS、static 静态资源 | `src/main/java`、`src/main/webapp`、`src/main/resources/static` | war 内对应目录 | 不支持外部覆盖/软链，必须 `rebuild.sh` |
 
-> 说明：生成时请按本项目实际核实并填写真实的配置文件名与打包位置：模块自己 `src/main/resources` 的资源进 war 的 `WEB-INF/classes/`；`common` 模块的资源打进 `common` 依赖 jar（war 内 `WEB-INF/lib/`）。
-> 其他配置（例如 `hhtb.properties`、产品 jar 内默认配置等）是否支持 `config/` 取决于读取代码：只有走 Spring Boot Environment（`application*.yml`）或产品 `grp.pt.pb.util.PropertiesHander.getProByClassPath/getValue` 的才保证支持；直接 `@PropertySource("classpath:...")`、`getResourceAsStream`、`ResourceBundle` 或写死路径读取的不认 `config/`，按“源文件 → rebuild”处理。
+> 说明：生成时请按本项目实际核实并填写真实的配置文件名、已创建的软链与打包位置：模块自己 `src/main/resources` 的资源进 war 的 `WEB-INF/classes/`；`common` 模块的资源打进 `common` 依赖 jar（war 内 `WEB-INF/lib/`）。
+> 只有走 Spring Boot Environment（`application*.yml`）或产品 `grp.pt.pb.util.PropertiesHander.getProByClassPath/getValue` 的配置才保证支持 `config/` 软链/覆盖；直接 `@PropertySource("classpath:...")`、`getResourceAsStream`、`ResourceBundle`、写死路径读取或 `logback-spring.xml` 不认这个目录，按“改源文件/实际文件 → `rebuild.sh`”处理。未确认读取方式的配置不自动建软链。
 
-### 6.3 快速本地改配置：`<模块>/config/` 外部覆盖（不重新编译）
+### 6.3 快速本地改配置：`config/` 软链（推荐，首次初始化默认已创建）
 
-通用示例（在 `{{MODULE_NAME}}/` 目录下执行；`<银行贷款配置>.properties` 换成项目实际文件名，不存在的文件跳过）：
+#### 方式 A（推荐）：`config/<同名>` 是源文件的软链接
+
+**首次使用 pb-local-run 初始化本模块时，AI 默认已为以下已确认可外置的配置建好软链**：Spring Boot 的 `application.yml`，以及模块/common 中经源码确认由 `PropertiesHander` 读取的 `.properties`（如银行个性配置、`trans.properties`、`ruleclear.properties` 等，以本项目实际清单为准）。用下面命令确认：
 
 ```bash
-# 1) 创建本地外部配置目录（只需一次）
+ls -l config
+```
+
+应看到每个链接指向存在的 `../src/main/resources/...` 或 `../../common/src/main/resources/...` 源文件。若 `config/` 不存在或缺少某个可外置配置的软链（首次初始化遗漏/被删除），在 `{{MODULE_NAME}}/` 下补建：
+
+```bash
 mkdir -p config
 
-# 2) 复制【完整】原始文件并只改需要的键（不要只写改动的那几行）
-cp src/main/resources/application.yml config/application.yml        # 换数据库/Redis 等
-cp src/main/resources/<银行个性配置>.properties config/<银行个性配置>.properties
-cp ../common/src/main/resources/trans.properties config/trans.properties  # 公共银行接口配置（若本项目模块自身也有 trans.properties，以模块自身的那份为完整副本）
+# 模块自身资源（目标相对 config/ 目录：../src/main/resources/）
+ln -s ../src/main/resources/application.yml        config/application.yml
+ln -s ../src/main/resources/<银行个性配置>.properties config/<银行个性配置>.properties
 
-# 3) 编辑 config/ 下副本后，重启使其生效（不重新编译）
+# 公共资源（仅当模块自身没有同名文件且本模块使用；相对 config/：../../common/src/main/resources/）
+ln -s ../../common/src/main/resources/trans.properties config/trans.properties
+# 其他经 PropertiesHander 读取的公共 properties 同理，按项目实际列出的清单补建
+
+ls -l config        # 确认箭头指向存在且可读的源文件
+```
+
+日常使用——**直接改源文件，然后重启，不重新编译**：
+
+```bash
+# 在 {{MODULE_NAME}}/ 下；编辑的是 src/main/resources 里的源文件
+vim src/main/resources/application.yml
+vim src/main/resources/<银行个性配置>.properties
+# 公共配置示例：vim ../common/src/main/resources/trans.properties
+
 bin/restart.sh
-bin/status.sh        # 退出码 0（就绪）才算生效
+bin/status.sh       # 退出码 0（就绪）即生效
+```
 
-# 4) 不再需要覆盖时：删除/改名对应 config/ 文件，再重启回到产物内配置
+软链方案必须知道的规则：
+
+1. **为什么生效**：`config/` 中存在同名文件时，Spring Boot 与 PB `PropertiesHander` 都先读 `config/`；软链让它们直接读到源文件内容。不用 `cp` 同步副本，也不会副本漂移。
+2. **只保证本地生效，war 未更新**：`restart.sh` 不打包；`target` 下 war 还是旧值。要提交/交付/给其他人部署，或删除软链后仍希望改动存在，必须 `bin/rebuild.sh` 重新打包（会把当前源文件打进 war）。
+3. **改完必须重启进程**：配置在启动/类初始化时读取并缓存（`static Properties`、单例），无热加载。
+4. **软链目标必须存在且文件合法**：悬空软链会静默回退到包内旧配置或导致解析失败。用 `ls -l config`、`bin/logs.sh 200` 排查；不要手改 war 内部配置。
+5. **只影响本模块本机、不要提交**：`config/` 是本地目录（软链或副本），不要 `git add`、不要放进交付包。不要提交软链本身或本地配置。
+6. **不要覆盖已有文件/软链**：建链前确认 `config/<同名>` 不存在或是你自己要补的；已有同名普通文件（副本）或指向别处的外部配置软链说明你/别人已定制，保留原样并按 6.2 表或方式 B 使用。要替换先备份原目标。
+7. **改端口**：源 `application.yml` 改 `server.port` 后，同时把 `bin/env.sh` 的 `APP_PORT` 改成同一端口（上下文同理更新 `CONTEXT_PATH`），否则 `status.sh` 健康检查仍探测旧端口。
+8. **启动参数不是替代品**：`--spring.config.additional-location` 只对 Spring Boot Environment 生效，对 `PropertiesHander` 的 `.properties` 无效，且标准脚本不透传应用参数；多个配置一起改统一用 `config/` 软链。
+
+#### 方式 B（备选）：`config/<同名>` 放完整副本，或指向项目外文件的软链
+
+适用：只想临时试另一套库/接口、不改 git 里的源文件，或想让本地配置放到仓库外。
+
+```bash
+mkdir -p config
+# 完整复制原始文件（不要只写改动行）
+cp src/main/resources/application.yml config/application.yml
+cp ../common/src/main/resources/trans.properties config/trans.properties
+# 或指向仓库外文件：ln -s /绝对路径/my-application.yml config/application.yml
+
+# 编辑副本/外部文件后重启（不重新编译）
+bin/restart.sh
+bin/status.sh
+
+# 还原：删除/移走 config/ 下对应文件/软链再重启，回到包内或软链默认值
 rm config/application.yml
 bin/restart.sh
 ```
 
-必须遵守的规则：
+副本方案规则：**必须完整副本**（PB `PropertiesHander` 遇到外部文件整份替代不合并；`config/application.yml` 要保留 `jasypt.encryptor` 等原有段与占位符定义）；`config/` 仅本机、不入库不交付；`rebuild.sh` 的 `clean` 只删 `target/` 不删 `config/`，副本会持续覆盖，直到删除。若之后改成软链，请先备份/移走副本避免混淆。
 
-1. **完整副本**：外部文件不是“只写改动行”的补丁。PB 的 `PropertiesHander` 一旦在 `config/` 找到同名文件就以它为准，不会与包内文件合并；`config/application.yml` 还必须保留 `jasypt.encryptor` 等原有段（PB 用它做 `ENC(...)` 解密），以及原有占位符定义。最稳妥就是复制完整原文件后只改目标键。
-2. **改完必须重启**：应用在启动/类初始化时读取并缓存配置（很多类用 `static Properties` 或单例），没有热加载；`bin/restart.sh` 会停掉旧进程再起新进程。
-3. **只影响本模块本机**：`config/` 是本地调试覆盖，不要提交版本库、不要放进交付包；它只在当前模块目录生效。`rebuild.sh` 的 `clean` 只删 `target/`，不会删 `<模块>/config/`，所以覆盖会在重新编译后继续生效，直到你删除它。
-4. **数据库示例（以本项目 `application.yml` 实际结构为准）**：PB 3.x 常见形态是顶层 `datasource.*`（`url/username/password/driver/dbStyle/druidDBType` 等），`spring.datasource.*`、Druid 多数据源、Quartz 等用 `${datasource.xxx}` 占位符引用同一组值，此时改顶层 `datasource` 即可。环境变化一般只改 `url`、`username`、`password`；数据库类型变化才连带 `driver/dbStyle/druidDBType` 及对应 JDBC 驱动依赖（驱动依赖变了属于 pom 变更，要重新编译）。不要把真实密码写进文档或提交外部配置。
-5. **`trans.properties` 示例**：常用键 `IP`（银行接口 IP）、`Port`（端口）、`OutTime`（超时毫秒）、`TransInterface`（核心接口实现）、`TIPSInterface` 等。改外部副本后重启生效；若该配置在 `common` 包里，外部 `config/trans.properties` 只覆盖当前模块运行，不改 common jar 本身。
-6. **改端口**：若外部 `config/application.yml` 改了 `server.port`，同时把 `bin/env.sh` 的 `APP_PORT` 改成同一端口，否则 `start/status` 的健康检查仍探测旧端口会失败；改上下文同理更新 `CONTEXT_PATH`。
-7. **边界**：只确认 Spring Boot 的 `application*.yml` 与 PB `PropertiesHander`（PB 3.2.2.32 / 3.3.4 / 3.4.12 / 3.5.0 源码均按 `file:<模块>/config/` → `file:<模块>/` → classpath 顺序查找）认这个目录；其它自定义读取方式不保证，先在代码里确认再使用，否则走 6.4。
+#### 数据库 / trans 示例（以本项目 `application.yml` 实际结构为准）
 
-### 6.4 长期生效 / 公共配置：改源文件再重新编译
+- **数据库**：PB 3.x 常见顶层 `datasource.*`（`url/username/password/driver/dbStyle/druidDBType` 等），`spring.datasource.*`、Druid 多数据源、Quartz 等用 `${datasource.xxx}` 引用同一组值，改顶层 `datasource` 即可。环境变化一般只改 `url`、`username`、`password`；数据库类型变化才连带 `driver/dbStyle/druidDBType` 及对应 JDBC 驱动依赖（pom 变化要 rebuild）。有软链时改源 `application.yml` → `restart.sh`；交付前 `rebuild.sh`。
+- **`trans.properties`**：常用键 `IP`（银行接口 IP）、`Port`（端口）、`OutTime`（超时毫秒）、`TransInterface`（核心接口实现）、`TIPSInterface` 等。若公共 `trans.properties` 已软链到 `config/trans.properties`，改 `common/src/main/resources/trans.properties` 后 `restart.sh` 即对本模块本地生效；它不改 common jar/war，也不影响其他银行模块，交付前须 `rebuild.sh`。
+- **其他经 `PropertiesHander` 读取的银行 `.properties`**：如已软链，直接改源文件 → `restart.sh`；否则完整副本或改源后 `rebuild.sh`。
+
+### 6.4 长期生效 / 交付：重新编译打包
 
 ```bash
 # 在模块目录 {{MODULE_NAME}}/ 下执行
-# 只改本模块源配置：src/main/resources/application.yml、银行 .properties、trans.properties 等
-vim src/main/resources/application.yml
+# 已软链的源配置：本地 restart 已生效；提交代码后交付/打包仍要 rebuild 更新 war
 bin/rebuild.sh        # -pl {{MODULE_NAME}} -am 会连同 common 一起重新打包
 
 # 改公共配置（会影响多个银行都用的 common）：
 vim ../common/src/main/resources/trans.properties
-bin/rebuild.sh        # 在 {{MODULE_NAME}}/ 下执行：重新编译 common 并重新打进本模块的 war；其余银行模块需各自 rebuild 才生效
+bin/rebuild.sh        # 重新编译 common 并重新打进本模块的 war；其余银行模块需各自 rebuild 才生效
 ```
 
-- 源文件是唯一可提交、可交付、可复现的配置来源；改完必须 `bin/rebuild.sh` 才会进新产物。
-- 若同时存在外部 `{{MODULE_NAME}}/config/trans.properties`，它会盖过你刚编进 war/common 的值；改完源文件若发现“不生效”，先检查 `config/` 是否有同名覆盖文件。
+- 源文件是唯一可提交、可交付、可复现的配置来源；`rebuild.sh` 把源改动打进 war/common jar，使产物脱离 `config/` 软链仍带新值。
+- 源码/源配置改动若没有对应 `config/` 软链，本地 `restart.sh` 不会生效，必须 `rebuild.sh`。
+- 若 `config/` 下是**完整副本或指向其它文件的软链**，它会盖过刚编进 war/common 的值；若是指向同一源文件的软链，内容一致不冲突。改源后不生效先检查 `config/` 是否有同名副本/指向别处的软链。
 
 ### 6.5 一张表决定
 
 | 你改了什么 | 要重新编译吗 | 该执行的命令 |
 |---|---|---|
 | Java / JSP / JS / static / pom 依赖 | 要 | `bin/rebuild.sh` |
-| 模块 `src/main/resources/*`（application.yml、银行 properties、trans.properties 等） | 要 | `bin/rebuild.sh` |
-| `common/src/main/resources/*` 公共配置 | 要（重打 common 并打进模块） | `bin/rebuild.sh` |
-| `<模块>/config/` 下外部完整副本（application.yml、trans.properties 等） | **不要** | `bin/restart.sh` |
+| 模块 `src/main/resources/*` 源配置，已被 `config/<同名>` 软链指向（默认初始化已建） | 本地生效**不要**；交付/脱离软链**要** | 本地 `bin/restart.sh`；交付前 `bin/rebuild.sh` |
+| 模块 `src/main/resources/*` 源配置，没有对应 `config/` 软链 | 要 | `bin/rebuild.sh` |
+| `common/src/main/resources/*` 公共源配置，已软链到 `config/` | 本地本模块生效**不要**；交付/其他模块**要** | 本地 `bin/restart.sh`；交付前 `bin/rebuild.sh`（`-am`） |
+| `common/src/main/resources/*`，未软链 | 要 | `bin/rebuild.sh` |
+| `config/` 下完整同名副本或指向项目外文件的软链 | **不要** | `bin/restart.sh` |
 | `bin/env.sh` 中端口/内存/JDK/Maven 参数等 | **不要** | `bin/restart.sh`（Maven 参数下次 `rebuild.sh` 生效） |
-| 删除外部覆盖想回到包内配置 | **不要** | 删除/改名 `config/` 文件后 `bin/restart.sh` |
+| 删除 `config/` 软链/副本，想回到包内配置 | **不要** | 删除对应链接/文件后 `bin/restart.sh` |
 
 ## 7. 日志与运行期文件
 
@@ -183,6 +234,8 @@ bin/rebuild.sh        # 在 {{MODULE_NAME}}/ 下执行：重新编译 common 并
 | 启动超时（`start.sh` 返回 1，进程仍存活） | 应用可能启动慢（PB 应用常需 1–2 分钟）或依赖（Oracle/Redis/网关）未就绪；`bin/status.sh` 复查、`bin/logs.sh 200` 看日志；可 `START_WAIT_SECONDS=240 bin/start.sh` |
 | 启动失败进程已退出 | 看 `bin/logs.sh 200` 最后输出；数据库/端口/配置错误都在日志里，按真实报错处理 |
 | `status.sh` 返回 2 或 `start.sh` 提示端口被占 | 占用者可能是同项目另一银行模块或其他程序；看输出 PID/命令，确认后由用户决定是否停止，不要盲杀 |
-| 改了 `src/main/resources` 配置不生效 | 没重新编译或没打进产物；执行 `bin/rebuild.sh`；并检查是否存在外部 `config/` 同名覆盖 |
-| 改了 `config/` 不生效 | 确认文件名与完整副本、文件位置是 `<模块>/config/`、已执行 `bin/restart.sh` 且 `status.sh` 为 0；确认该配置真的走 Spring Environment 或 `PropertiesHander` |
-| 想恢复默认配置 | 删除或移走 `config/` 下对应覆盖文件，`bin/restart.sh` |
+| 改了 `config/` 软链指向的源配置不生效 | `ls -l config` 看软链是否存在、箭头目标是否存在；是否执行了 `bin/restart.sh` 且 `status.sh` 为 0；`config/` 中是否另有同名副本/指向别处的软链覆盖了它；确认该配置真的走 Spring Environment 或 `PropertiesHander` |
+| 改了没有软链的 `src/main/resources` 源配置不生效 | 该文件不认 `config/` 或尚未建软链；需 `bin/rebuild.sh`；也可能是 `config/` 中存在同名副本/其它软链盖过了新值 |
+| 改了源码/源配置，交付或别的机器仍是旧值 | `restart.sh` 只本地生效不更新 war；执行 `bin/rebuild.sh` 重新打包 |
+| 想恢复默认配置 | 删除/移走 `config/` 下对应软链或副本，`bin/restart.sh`；若源文件本身已改，恢复源文件内容或用 git 还原 |
+| 软链被误删/断了 | 按 6.3 方式 A 重新 `ln -s` 指向存在的源文件，`ls -l config` 校验后 `bin/restart.sh` |
