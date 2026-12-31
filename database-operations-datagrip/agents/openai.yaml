@@ -1,0 +1,7 @@
+interface:
+  display_name: "数据库操作 · DataGrip"
+  short_description: "DBO 接口的 DataGrip 适配器：定位数据源、查看结构、只读查询与确认后写入"
+  default_prompt: "使用 $database-operations-datagrip 处理真实数据库任务（当前后端 DataGrip）：先定位唯一数据源和 Schema，默认只读，写操作逐次确认。"
+
+policy:
+  allow_implicit_invocation: true

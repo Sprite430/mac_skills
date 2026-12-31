@@ -1,0 +1,7 @@
+interface:
+  display_name: "数据库操作 · dbx"
+  short_description: "DBO 接口的 dbx 适配器：只读查询、结构探索、受控写入与脚本执行"
+  default_prompt: "使用 $database-operations-dbx 处理真实数据库任务（当前后端 dbx）：先定位唯一连接和 Schema，只读取数走 dbx_query，写操作逐次确认。"
+
+policy:
+  allow_implicit_invocation: true

@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "4ff73881-2b5c-42c1-b086-53e1d9d4fc27",
+  "path": "database-operations-dbx",
+  "path_key": "database-operations-dbx",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "local",
+    "ref": null,
+    "subpath": null,
+    "branch": null
+  }
+}

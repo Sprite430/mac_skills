@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "skill_id": "23525ce1-d3b1-415b-9da1-90afb8649fa7",
-  "path": "database-operations",
-  "path_key": "database-operations",
+  "skill_id": "e61d09eb-af39-4e5c-b799-25fd02c6028a",
+  "path": "database-operations-datagrip",
+  "path_key": "database-operations-datagrip",
   "enabled": true,
   "tags": [],
   "source": {
